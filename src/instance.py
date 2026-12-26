@@ -7,6 +7,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class TOPInstance:
+
     # Inizializzo istanza TOP
     name: str
     n_declared: int
@@ -38,6 +39,7 @@ class TOPInstance:
         return list(range(1, self.num_nodes - 1))
 
 
+# Risolve percorso delle istanze
 def _resolve_instance_path(raw_dir: Path, instance_name: str) -> Path:
     candidate_paths = [
         raw_dir / instance_name,
@@ -69,6 +71,7 @@ def load_instance(instance_name: str, raw_dir: str | Path = "data/raw") -> TOPIn
             parts = line.split()
             key = parts[0].lower()
 
+            # Isola i valori di intestazione (numero nodi, num. veicoli e costo massimo)
             if key == "n" and len(parts) >= 2:
                 n_declared = int(parts[1])
             elif key == "m" and len(parts) >= 2:
