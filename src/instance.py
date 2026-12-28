@@ -1,117 +1,51 @@
-from __future__ import annotations
-
-from dataclasses import dataclass
+import math
 from pathlib import Path
-import numpy as np
 
 
-@dataclass(frozen=True)
-class TOPInstance:
+def load_instance(name, raw_dir="data/raw"):
+    path = Path(raw_dir) / f"{name}.txt"
+    if not path.exists():
+        path = Path(raw_dir) / name
 
-    # Inizializzo istanza TOP
-    name: str
-    n_declared: int
-    m: int
-    tmax: float
-    coords: np.ndarray       # shape (K, 2), float64
-    scores: np.ndarray       # shape (K,), float64
-    dist_matrix: np.ndarray  # shape (K, K), float64
+    # Inizialiizo lista dei nodi e parametri dell'intestazione (N° nodi, N° veicoli, percorso massimo consentito)
+    nodes = []
+    n = m = None
+    tmax = None
 
-    @property
-    def num_nodes(self) -> int:
-        return int(self.coords.shape[0])
+    # Suddivido il file .txt in righe
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.strip().split()
+        if not parts:
+            continue
 
-    # Fisso indice deposito partenza s
-    @property
-    def start_idx(self) -> int:
-        return 0
+        # Verifico se si tratta di dati di intestazione
+        key = parts[0].lower()
+        if key == "n":
+            n = int(parts[1])
+        elif key == "m":
+            m = int(parts[1])
+        elif key in ("tmax", "t_max", "budget"):
+            tmax = float(parts[1])
+        # Se no, aggiungo tupla (x, y, score) per ogni nodo
+        else:
+            nodes.append((float(parts[0]), float(parts[1]), float(parts[2])))
 
-    # Fisso indice deposito arrivo t
-    @property
-    def end_idx(self) -> int:
-        return self.num_nodes - 1
-
-    # Restituisce indice dei punti di interesse
-    @property
-    def candidates(self) -> list[int]:
-        if self.num_nodes <= 2:
-            return []
-        return list(range(1, self.num_nodes - 1))
-
-
-# Risolve percorso delle istanze
-def _resolve_instance_path(raw_dir: Path, instance_name: str) -> Path:
-    candidate_paths = [
-        raw_dir / instance_name,
-        raw_dir / f"{instance_name}.txt",
+    k = len(nodes)
+    #Calcolo la matrice delle distanze per ogni coppia di nodi salvati in precedenza
+    dist = [
+        [math.hypot(nodes[i][0] - nodes[j][0], nodes[i][1] - nodes[j][1]) for j in range(k)]
+        for i in range(k)
     ]
-    for path in candidate_paths:
-        if path.is_file():
-            return path
-    raise FileNotFoundError(
-        f"Istanza '{instance_name}' non trovata in '{raw_dir}' "
-        f"(provato con/senza estensione .txt)."
-    )
 
-
-def load_instance(instance_name: str, raw_dir: str | Path = "data/raw") -> TOPInstance:
-    path = _resolve_instance_path(Path(raw_dir), instance_name)
-
-    n_declared: int | None = None
-    m: int | None = None
-    tmax: float | None = None
-    rows: list[tuple[float, float, float]] = []
-
-    with path.open("r", encoding="utf-8") as f:
-        for raw_line in f:
-            line = raw_line.strip()
-            if not line:
-                continue
-
-            parts = line.split()
-            key = parts[0].lower()
-
-            # Isola i valori di intestazione (numero nodi, num. veicoli e costo massimo)
-            if key == "n" and len(parts) >= 2:
-                n_declared = int(parts[1])
-            elif key == "m" and len(parts) >= 2:
-                m = int(parts[1])
-            elif key in {"tmax", "t_max", "budget"} and len(parts) >= 2:
-                tmax = float(parts[1])
-            elif len(parts) >= 3:
-                x = float(parts[0])
-                y = float(parts[1])
-                score = float(parts[2])
-                rows.append((x, y, score))
-            else:
-                raise ValueError(f"Riga non riconosciuta in {path}: '{line}'")
-
-    if n_declared is None or m is None or tmax is None:
-        raise ValueError(f"Header incompleto in {path}: n={n_declared}, m={m}, tmax={tmax}")
-
-    if len(rows) != n_declared:
-        raise ValueError(
-            f"Numero di nodi in {path} ({len(rows)}) diverso da 'n' dichiarato ({n_declared})."
-        )
-
-    arr = np.asarray(rows, dtype=np.float64)
-    coords = arr[:, :2]
-    scores = arr[:, 2]
-
-    # Calcolo contemporaneamente tutte le differenze (x_i - x_j, y_i - y_j) in forma (K, K, 2)
-    diff = coords[:, None, :] - coords[None, :, :]
-
-    # Calcolo la distanza euclidea per ogni coppia (i, j)
-    dist_matrix = np.hypot(diff[:, :, 0], diff[:, :, 1])
-
-    # Normalizzo nome per combaciare con le chiavi del file bks.json
-    clean_name = path.stem if path.suffix == ".txt" else path.name
-    return TOPInstance(
-        name=clean_name,
-        n_declared=n_declared,
-        m=m,
-        tmax=tmax,
-        coords=coords,
-        scores=scores,
-        dist_matrix=dist_matrix,
-    )
+    return {
+        "name": name,
+        "n": n,
+        "m": m,
+        "tmax": tmax,
+        "scores": [x[2] for x in nodes],
+        "dist": dist,
+        "start": 0,
+        "end": k - 1,
+        "candidates": list(range(1, k - 1)),
+        "coords": [(x, y) for x, y, _ in nodes],
+    }
